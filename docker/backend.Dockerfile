@@ -1,8 +1,11 @@
+FROM scratch AS maven-cache
+
 FROM maven:3-eclipse-temurin-21@sha256:d49bca545509b98965a808175862337dfdd24e1a8a4b11005cc8ce0578e52e8c AS build
+ARG MAVEN_ARGS
 WORKDIR /build
 COPY backend/pom.xml pom.xml
 COPY backend/src src
-RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
+RUN --mount=type=cache,from=maven-cache,target=/root/.m2/repository,sharing=locked \
     mvn -B -DskipTests \
         -Daether.transport.http.retryHandler.count=5 \
         -Daether.transport.http.retryHandler.interval=10000 package

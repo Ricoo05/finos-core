@@ -1,0 +1,7 @@
+services:
+  backend:
+    build:
+      additional_contexts:
+        maven-cache: ${HOME}/.m2/repository
+      args:
+        MAVEN_ARGS: --offline
