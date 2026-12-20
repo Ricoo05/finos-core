@@ -2,7 +2,10 @@ FROM maven:3-eclipse-temurin-21@sha256:d49bca545509b98965a808175862337dfdd24e1a8
 WORKDIR /build
 COPY backend/pom.xml pom.xml
 COPY backend/src src
-RUN mvn -B -DskipTests package
+RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
+    mvn -B -DskipTests \
+        -Daether.transport.http.retryHandler.count=5 \
+        -Daether.transport.http.retryHandler.interval=10000 package
 
 FROM eclipse-temurin:21-jre-noble@sha256:0eda5830ed7b669abc246a8dc520ea8a23cab06f9a8d4b6964109e2f2394e46f
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 app

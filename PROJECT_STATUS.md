@@ -19,7 +19,7 @@ A local settlement engineering demo with fictional accounts and funds. It shows 
 ## Done
 
 - The README documents paired journal entries, durable retry receipts, Kafka outbox delivery and inbox deduplication, Redis fallback, timestamped FX quotes, and a recorded walkthrough.
-- GitHub CI, Docker verification, and CodeQL passed on commit [`df3d5d8`](https://github.com/Ricoo05/finos-core/commit/df3d5d8d694cdb0c47936cc2d2946a0206bde4cd).
+- Updated Vite to 6.4.6 and increased Maven download retries in the Docker build after the checks on `157dd21` failed. See [GitHub Actions](https://github.com/Ricoo05/finos-core/actions) for verification.
 
 ## In progress
 
