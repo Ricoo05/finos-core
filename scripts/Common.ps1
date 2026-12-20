@@ -67,17 +67,40 @@ function Start-FinosProcess([string]$Name,[int]$Port,[string]$File,[string[]]$Ar
 }
 function Stop-FinosProcess([string]$Name) {
   $process=Get-FinosProcess $Name
-  if($process){Stop-Process -Id $process.ProcessId -ErrorAction Stop}
+  if($process){
+    $stopped=Stop-Process -Id $process.ProcessId -PassThru -ErrorAction Stop
+    if(-not $stopped.WaitForExit(10000)){throw "$Name did not stop within 10 seconds."}
+  }
   $file=Join-Path $FinosLocal "$Name.process.json"
   if(Test-Path -LiteralPath $file){Remove-Item -LiteralPath $file}
 }
 function Start-FinosKafka($Settings) {
   $java=Join-Path $Settings.java 'bin/java.exe'; $config=Join-Path $FinosLocal 'kafka.properties'
-  $arguments=@('-Xms256m','-Xmx512m',('"-Dkafka.logs.dir='+$FinosLocal+'"'),('"-Dlog4j2.configurationFile='+(Join-Path $Settings.kafka 'config/log4j2.yaml')+'"'),'-cp',('"'+(Join-Path $Settings.kafka 'libs/*')+'"'),'kafka.Kafka',('"'+$config+'"'))
+  if(-not(Get-FinosProcess 'kafka')){
+    foreach($port in 19092,19093){
+      if(Test-FinosPort $port){throw "Kafka port $port is occupied by an untracked process."}
+    }
+    $properties=ConvertFrom-StringData (Get-Content -LiteralPath $config -Raw)
+    $metadataDir=$properties['metadata.log.dir']
+    if(-not $metadataDir){$metadataDir=($properties['log.dirs'] -split ',')[0].Trim()}
+    $partition=Join-Path $metadataDir '__cluster_metadata-0'
+    if(Test-Path -LiteralPath $partition -PathType Container){
+      # Kafka deletes these retired snapshots at startup. Windows refuses
+      # the deletion while the file's read-only attribute is set.
+      Get-ChildItem -LiteralPath $partition -File -Filter '*.checkpoint.deleted' | ForEach-Object {
+        if($_.IsReadOnly){$_.IsReadOnly=$false}
+      }
+    }
+  }
+  # Kafka 4.4 compaction can fail renaming a memory-mapped index on Windows.
+  $arguments=@('-Xms256m','-Xmx512m',('"-Dkafka.logs.dir='+$FinosLocal+'"'),('"-Dlog4j2.configurationFile='+(Join-Path $Settings.kafka 'config/log4j2.yaml')+'"'),'-cp',('"'+(Join-Path $Settings.kafka 'libs/*')+'"'),'kafka.Kafka',('"'+$config+'"'),
+    '--override','log.cleaner.enable=false',
+    '--override',"metadata.max.retention.ms=$([long]::MaxValue)",
+    '--override',"metadata.max.retention.bytes=$([long]::MaxValue)")
   Start-FinosProcess 'kafka' 19092 $java $arguments $config
   $deadline=(Get-Date).AddSeconds(45)
   while(-not(Test-FinosPort 19092)) {
-    if((Get-Date) -gt $deadline -or -not(Get-FinosProcess 'kafka')){throw 'Kafka failed to become ready. Inspect .local/kafka.stderr.log.'}
+    if((Get-Date) -gt $deadline -or -not(Get-FinosProcess 'kafka')){throw 'Kafka failed to become ready. Inspect .local/kafka.stdout.log and .local/kafka.stderr.log.'}
     Start-Sleep -Milliseconds 500
   }
 }

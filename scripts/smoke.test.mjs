@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 // Requires Start-FINOS.ps1. Posts one paise of demo funds per run.
 const base = "http://127.0.0.1:5173";
+const projectionTimeoutMs = 60_000;
 async function get(path) {
   const response = await fetch(base + path);
   assert.equal(response.status, 200, path);
@@ -19,14 +20,30 @@ async function post(path, body, key) {
     body: JSON.stringify(body),
   });
 }
+async function waitForProjection(minConsumed = 0) {
+  const deadline = Date.now() + projectionTimeoutMs;
+  do {
+    const state = await get("/api/state");
+    if (
+      state.counts.unprojected_events === 0 &&
+      state.counts.consumed >= minConsumed
+    ) {
+      return state;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  } while (Date.now() < deadline);
+  assert.fail("Kafka did not catch up within 60 seconds");
+}
 test(
   "frontend proxy, settlement, durable retry, Kafka projection and event stream",
-  { timeout: 30000 },
+  { timeout: 2 * projectionTimeoutMs + 15000 },
   async () => {
     const page = await fetch(base);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /FINOS-Core/);
     assert.equal((await get("/actuator/health")).status, "UP");
+    // A restart can replay older events before this test posts its transfer.
+    await waitForProjection();
     const before = await get("/api/state");
     assert.equal(before.system.eventMode, "kafka");
     assert.equal(before.reconciliation.healthy, true);
@@ -52,12 +69,7 @@ test(
       (await post("/transfers", { ...request, amountMinor: "2" }, key)).status,
       422,
     );
-    let after;
-    for (let attempt = 0; attempt < 50; attempt++) {
-      after = await get("/api/state");
-      if (after.counts.unprojected_events === 0) break;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
+    const after = await waitForProjection(before.counts.consumed + 1);
     assert.equal(after.counts.transfers, before.counts.transfers + 1);
     assert.equal(
       after.counts.journal_entries,
